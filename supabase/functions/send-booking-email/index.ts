@@ -488,7 +488,9 @@ Deno.serve(async (req) => {
     if (event === "auto_rejected") {
       const b = await loadBooking(body.id);
       if (!b || b.status !== "rejected" || !b.auto_rejected_at) return json({ error: "booking not auto-rejected" }, 409);
-      return json(await sendAll(autoRejectedMessages(b)));
+      // skipStudioCopy (tests only): client email without the studio record
+      const skip = body.skipStudioCopy === true;
+      return json(await sendAll(autoRejectedMessages(b).filter((m) => !skip || m.to === b.email)));
     }
     if (event === "client_cancelled") {
       const b = body.booking as Booking | undefined;
