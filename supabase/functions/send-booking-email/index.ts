@@ -37,6 +37,10 @@ type Copy = {
   admin_cancelled: { subject: string; body: (c: Ctx) => string; apology: string; outro: string; sign: string };
   pending_confirmation: { subject: string; headline: string; banner: string; detailsTitle: string;
     statusL: string; status: string; outro: string; sign: string };
+  // Manicure deposit rule: reminder 3 days before (approved + unpaid),
+  // automatic rejection at 00:00 on the appointment day (pending/approved + unpaid).
+  deposit_reminder: { subject: string; body: (c: Ctx) => string; note: string; outro: string };
+  auto_rejected: { subject: string; body: (c: Ctx) => string; outro: string };
 };
 
 const COPY: Record<Lang, Copy> = {
@@ -75,6 +79,17 @@ const COPY: Record<Lang, Copy> = {
       outro: "Please wait for the status update.<br>As soon as your booking is accepted or declined, you'll be notified by email.",
       sign: "Studio Melisa 🌸",
     },
+    deposit_reminder: {
+      subject: "Reminder: deposit for your appointment at Studio Melisa",
+      body: (c) => `A friendly reminder about your booking for <strong>${c.svc}</strong> on <strong>${c.date}</strong> at <strong>${c.time}</strong>.`,
+      note: "The deposit is paid at the studio. If it isn’t paid by the day of your appointment, the booking is cancelled automatically.",
+      outro: "See you soon!",
+    },
+    auto_rejected: {
+      subject: "Your booking at Studio Melisa has been cancelled",
+      body: (c) => `Your booking for <strong>${c.svc}</strong> on <strong>${c.date}</strong> at <strong>${c.time}</strong> was cancelled automatically because the deposit wasn’t paid in time.`,
+      outro: `If you’d like a new appointment, please visit <a href="https://studiomelisa.com" style="color:#9A7A60;">studiomelisa.com</a> and choose one of the available times.`,
+    },
   },
   sq: {
     hi: "Përshëndetje", service: "Shërbimi", dateL: "Data", timeL: "Ora", bye: "— Studio Melisa",
@@ -111,6 +126,17 @@ const COPY: Record<Lang, Copy> = {
       outro: "Ju lutemi prisni për përditësimin e statusit.<br>Në momentin që rezervimi juaj pranohet ose refuzohet, do të njoftoheni përmes një emaili.",
       sign: "Studio Melisa 🌸",
     },
+    deposit_reminder: {
+      subject: "Kujtesë: kapari për terminin tuaj në Studio Melisa",
+      body: (c) => `Ju kujtojmë për rezervimin tuaj për <strong>${c.svc}</strong>, më <strong>${c.date}</strong>, në orën <strong>${c.time}</strong>.`,
+      note: "Kapari paguhet në studio. Nëse nuk paguhet deri në ditën e terminit, rezervimi anulohet automatikisht.",
+      outro: "Shihemi së shpejti!",
+    },
+    auto_rejected: {
+      subject: "Rezervimi juaj në Studio Melisa është anuluar",
+      body: (c) => `Rezervimi juaj për <strong>${c.svc}</strong>, më <strong>${c.date}</strong>, në orën <strong>${c.time}</strong>, u anulua automatikisht sepse kapari nuk u pagua në kohë.`,
+      outro: `Nëse dëshironi një termin të ri, ju lutemi vizitoni <a href="https://studiomelisa.com" style="color:#9A7A60;">studiomelisa.com</a> dhe zgjidhni një nga terminet e disponueshme.`,
+    },
   },
   mk: {
     hi: "Здраво", service: "Услуга", dateL: "Датум", timeL: "Време", bye: "— Studio Melisa",
@@ -146,6 +172,17 @@ const COPY: Record<Lang, Copy> = {
       statusL: "Статус", status: "На чекање",
       outro: "Ве молиме почекајте за ажурирање на статусот.<br>Штом резервацијата биде прифатена или одбиена, ќе добиете мејл.",
       sign: "Studio Melisa 🌸",
+    },
+    deposit_reminder: {
+      subject: "Потсетник: капар за вашиот термин во Studio Melisa",
+      body: (c) => `Ве потсетуваме за вашата резервација за <strong>${c.svc}</strong>, на <strong>${c.date}</strong>, во <strong>${c.time}</strong>.`,
+      note: "Капарот се плаќа во студиото. Доколку не се плати до денот на терминот, резервацијата автоматски се откажува.",
+      outro: "Се гледаме наскоро!",
+    },
+    auto_rejected: {
+      subject: "Вашата резервација во Studio Melisa е откажана",
+      body: (c) => `Вашата резервација за <strong>${c.svc}</strong>, на <strong>${c.date}</strong>, во <strong>${c.time}</strong>, е автоматски откажана бидејќи капарот не беше платен навреме.`,
+      outro: `Ако сакате нов термин, ве молиме посетете го <a href="https://studiomelisa.com" style="color:#9A7A60;">studiomelisa.com</a> и изберете еден од достапните термини.`,
     },
   },
 };
@@ -202,6 +239,31 @@ function customerEmail(lang: Lang, kind: string, c: Ctx): { subject: string; htm
     };
   }
 
+  if (kind === "deposit_reminder") {
+    const K = L.deposit_reminder;
+    return {
+      subject: K.subject,
+      html: wrap(`${hi}
+  <p>${K.body(c)}</p>
+  <p style="margin:16px 0;padding:14px 16px;border-radius:10px;background:#FBF3EC;border:1px solid #EADBCE;color:#7A5C45;">${K.note}</p>
+  <p>${K.outro}</p>
+  <p>${L.bye}</p>
+  <p style="margin:24px 0 0;font-size:12px;color:#9A7A60;">${L.approved.noReply}</p>`),
+    };
+  }
+
+  if (kind === "auto_rejected") {
+    const K = L.auto_rejected;
+    return {
+      subject: K.subject,
+      html: wrap(`${hi}
+  <p>${K.body(c)}</p>
+  <p>${K.outro}</p>
+  <p>${L.bye}</p>
+  <p style="margin:24px 0 0;font-size:12px;color:#9A7A60;">${L.approved.noReply}</p>`),
+    };
+  }
+
   // Free Slot removes an approved booking, so the client reads it as a cancellation.
   if (kind === "admin_cancelled" || kind === "freed") {
     const K = L.admin_cancelled;
@@ -236,6 +298,7 @@ function customerEmail(lang: Lang, kind: string, c: Ctx): { subject: string; htm
    - The database (create_booking / cancel_booking via pg_net), with the
      x-webhook-secret header:
        { event: "new_booking", id }
+       { event: "deposit_reminder" | "auto_rejected", id }   (hourly _deposit_sweep)
        { event: "client_cancelled", booking: {name, service, date, time, phone, channel} }
    - The admin panel, with the signed-in admin's access token:
        { event: "approved" | "rejected", id }          status must already match
@@ -290,6 +353,7 @@ type Booking = {
   id: string; service: string; date: string; time: string; name: string; phone: string;
   email: string | null; options: string | null; status: string; channel: string;
   lang: string | null; cancel_token: string | null; duration_minutes: number | null;
+  deposit_paid?: boolean; auto_rejected_at?: string | null;
 };
 type Msg = { to: string; subject: string; html: string };
 
@@ -336,6 +400,21 @@ function clientCancelledMessage(b: Pick<Booking, "name" | "service" | "date" | "
   <p><strong>${esc(b.name)}</strong>, ${esc(svc)}, ${esc(studioDate(b.date))} at ${esc(b.time)}.</p>
   <p>The slot is now free again.</p>`),
   };
+}
+
+// Studio copy of an automatic rejection: a record in case the client disputes it.
+function autoRejectedMessages(b: Booking): Msg[] {
+  const svc = STUDIO_SERVICE_LABELS[b.service] || b.service;
+  const msgs: Msg[] = [{
+    to: studioRecipient(b.service),
+    subject: `Booking auto-rejected (no deposit) — ${svc} — ${studioDate(b.date)} at ${b.time}`,
+    html: studioWrap(`  <p>This booking was rejected automatically at 00:00 because the deposit was not marked as paid:</p>
+  <p><strong>Customer:</strong> ${esc(b.name)}<br><strong>Phone:</strong> ${esc(b.phone)}<br><strong>Email:</strong> ${esc(b.email || "—")}<br><strong>Service:</strong> ${esc(svc)}<br><strong>Date:</strong> ${esc(studioDate(b.date))}<br><strong>Time:</strong> ${esc(b.time)}${b.options ? `<br><strong>Options:</strong> ${esc(b.options)}` : ""}</p>
+  <p>The slot is free again. If the client did pay, approve a new booking for them in the admin panel.</p>`),
+  }];
+  const customer = customerMessage(b, "auto_rejected");
+  if (customer) msgs.push(customer);
+  return msgs;
 }
 
 function adminMessages(b: Booking, event: string, skipStudioCopy: boolean): Msg[] {
@@ -399,6 +478,17 @@ Deno.serve(async (req) => {
       const b = await loadBooking(body.id);
       if (!b || b.status !== "pending") return json({ error: "booking not found or not pending" }, 404);
       return json(await sendAll(newBookingMessages(b)));
+    }
+    if (event === "deposit_reminder") {
+      const b = await loadBooking(body.id);
+      if (!b || b.status !== "approved" || b.deposit_paid) return json({ error: "booking not approved or already paid" }, 409);
+      const m = customerMessage(b, "deposit_reminder");
+      return json(await sendAll(m ? [m] : []));
+    }
+    if (event === "auto_rejected") {
+      const b = await loadBooking(body.id);
+      if (!b || b.status !== "rejected" || !b.auto_rejected_at) return json({ error: "booking not auto-rejected" }, 409);
+      return json(await sendAll(autoRejectedMessages(b)));
     }
     if (event === "client_cancelled") {
       const b = body.booking as Booking | undefined;
