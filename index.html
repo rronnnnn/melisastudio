@@ -441,6 +441,23 @@
   .admin-datefilter input[type=date]{padding:7px 12px;border-radius:14px;font-family:'Quicksand',sans-serif;
     font-size:16px;color:var(--espresso);background:rgba(255,255,255,.55);border:1px solid var(--glass-line);outline:none;}
   .admin-filter{display:flex;gap:8px;margin-bottom:20px;flex-wrap:wrap;}
+  /* Statistics tab */
+  .stats-note{font-size:12.5px;color:var(--cocoa);margin:0 0 14px;}
+  .stats-table{width:100%;border-collapse:collapse;font-size:14px;}
+  .stats-table th{text-align:left;font-size:11.5px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;
+    color:var(--cocoa);padding:0 8px 8px;}
+  .stats-table td{padding:12px 8px;border-top:1px solid rgba(90,70,54,.12);vertical-align:top;}
+  .stats-table td.period{font-weight:600;color:var(--espresso);white-space:nowrap;}
+  .stats-table .mkd{font-size:17px;font-weight:700;color:var(--espresso);white-space:nowrap;}
+  .stats-table .up .mkd{color:#3e6b3e;font-weight:600;}
+  .stats-table .cnt{display:block;font-size:12px;color:var(--cocoa);margin-top:2px;}
+  .stats-card{padding:18px 20px;border-radius:18px;margin-bottom:14px;}
+  .stats-card h5{font-family:'Cormorant Garamond',serif;font-size:19px;font-weight:600;margin:0 0 10px;color:var(--espresso);}
+  .stats-split{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:14px;}
+  .stats-row{display:flex;justify-content:space-between;gap:10px;padding:6px 0;font-size:14px;
+    border-top:1px solid rgba(90,70,54,.1);}
+  .stats-row:first-of-type{border-top:none;}
+  .stats-row b{white-space:nowrap;}
   .filter-btn{padding:7px 18px;border:none;border-radius:20px;font-family:'Quicksand',sans-serif;
     font-size:13px;font-weight:600;cursor:pointer;background:var(--glass-strong);color:var(--cocoa-deep);
     border:1px solid var(--glass-line);transition:.2s;}
@@ -634,6 +651,7 @@
         <button class="filter-btn" data-filter="whatsapp">💬 WhatsApp pending</button>
         <button class="filter-btn" data-filter="approved">✓ Approved</button>
         <button class="filter-btn" data-filter="all">All</button>
+        <button class="filter-btn" data-filter="stats" id="statsTab" style="display:none;">📊 Statistics</button>
       </div>
       <div id="bookingsList"></div>
       <span class="admin-logout" id="adminLogout">Log out</span>
@@ -2701,6 +2719,9 @@ async function startAdminSession(session){
   }
   adminRole = role;
   $('adminErr').textContent = '';
+  // Statistics: Melisa's (main) login only
+  $('statsTab').style.display = role==='main' ? '' : 'none';
+  if(role!=='main' && adminFilter==='stats') adminFilter='pending';
   enterAdmin();
 }
 
@@ -2851,6 +2872,7 @@ function enterAdmin(){
 
 async function loadAdminBookings(){
   const list = $('bookingsList');
+  if(adminFilter==='stats') return loadStats();
   list.innerHTML='<div class="loading-spinner">Loading bookings…</div>';
 
   try {
@@ -2877,6 +2899,84 @@ async function loadAdminBookings(){
     list.innerHTML='<div class="admin-empty"><div class="ico">⚠️</div><p>Could not load bookings. Check your connection.</p></div>';
     console.error(e);
   }
+}
+
+/* ---- Statistics (main admin) ----
+   Manicure only, appointments from STATS_START on. Prices are not stored with
+   bookings, so each booking is priced from its answers with MANICURE_PRICES.
+   Earned   = deposit switched on and the appointment time has passed.
+   Upcoming = approved and the appointment is still ahead (any deposit state).
+   Periods follow the appointment date (week = Monday–Sunday). */
+const STATS_START = '2026-12-01';
+function bookingPrice(b){
+  const style = (b.options||'').split(' · ')[2] || '';
+  return (MANICURE_PRICES.nail[b.nail_type]||0)
+       + (MANICURE_PRICES.service[b.service_type]||0)
+       + (MANICURE_PRICES.style[style]||0);
+}
+function ymd(d){ return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'); }
+async function loadStats(){
+  const list = $('bookingsList');
+  list.innerHTML='<div class="loading-spinner">Loading statistics…</div>';
+  try {
+    const { data, error } = await sb.from('bookings')
+      .select('date,time,status,deposit_paid,nail_type,service_type,options')
+      .eq('service','manicure').gte('date', STATS_START);
+    if(error) throw error;
+    renderStats(data||[]);
+  } catch(e){
+    list.innerHTML='<div class="admin-empty"><div class="ico">⚠️</div><p>Could not load statistics. Check your connection.</p></div>';
+    console.error(e);
+  }
+}
+function renderStats(rows){
+  const now = new Date(), today = ymd(now);
+  const mon = new Date(now); mon.setDate(now.getDate()-((now.getDay()+6)%7));
+  const sun = new Date(mon); sun.setDate(mon.getDate()+6);
+  const periods = [
+    ['Today',      today, today],
+    ['This week',  ymd(mon), ymd(sun)],
+    ['This month', today.slice(0,8)+'01', today.slice(0,8)+'31'],
+    ['This year',  today.slice(0,5)+'01-01', today.slice(0,5)+'12-31'],
+    ['All time',   STATS_START, '9999-12-31'],
+  ];
+  const items = rows.map(b=>{
+    const start = new Date(b.date+'T'+b.time);
+    return { ...b, price: bookingPrice(b),
+      earned:   b.deposit_paid && b.status==='approved' && start <= now,
+      upcoming: b.status==='approved' && start > now };
+  });
+  const sum = arr => arr.reduce((t,b)=>t+b.price,0);
+  const fmt = n => n.toLocaleString('en-GB').replace(/,/g,'.')+' MKD';
+  const cell = (arr, cls) => `<td class="${cls}"><span class="mkd">${fmt(sum(arr))}</span>
+      <span class="cnt">${arr.length} booking${arr.length===1?'':'s'}</span></td>`;
+  const tableRows = periods.map(([label, from, to])=>{
+    const lo = from < STATS_START ? STATS_START : from;
+    const inP = items.filter(b=>b.date>=lo && b.date<=to);
+    return `<tr><td class="period">${label}</td>${cell(inP.filter(b=>b.earned),'')}${cell(inP.filter(b=>b.upcoming),'up')}</tr>`;
+  }).join('');
+  // breakdown of earned income, all time
+  const earned = items.filter(b=>b.earned);
+  const group = key => {
+    const m = new Map();
+    earned.forEach(b=>{ const k=key(b)||'—'; const g=m.get(k)||{n:0,t:0}; g.n++; g.t+=b.price; m.set(k,g); });
+    return [...m.entries()].sort((a,b)=>b[1].t-a[1].t).map(([k,g])=>
+      `<div class="stats-row"><span>${escHtml(k)} <span style="color:var(--cocoa)">× ${g.n}</span></span><b>${fmt(g.t)}</b></div>`).join('')
+      || '<div class="stats-row"><span style="color:var(--cocoa)">Nothing yet</span></div>';
+  };
+  $('bookingsList').innerHTML = `
+    <div class="stats-card glass">
+      <h5>Manicure income</h5>
+      <p class="stats-note">From ${STATS_START.split('-').reverse().join('.')}. <b>Earned</b> = deposit switched on and the appointment has passed. <b>Upcoming</b> = approved appointments still ahead.</p>
+      <table class="stats-table">
+        <thead><tr><th></th><th>Earned</th><th>Upcoming</th></tr></thead>
+        <tbody>${tableRows}</tbody>
+      </table>
+    </div>
+    <div class="stats-split">
+      <div class="stats-card glass"><h5>Earned by service</h5>${group(b=>b.service_type==='New Set (artificial tips)'?'New Set':b.service_type)}</div>
+      <div class="stats-card glass"><h5>Earned by nail type</h5>${group(b=>b.nail_type)}</div>
+    </div>`;
 }
 
 /* Deposit rule (manicure only): unpaid bookings are rejected automatically at 00:00
