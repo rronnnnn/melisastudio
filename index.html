@@ -276,7 +276,6 @@
   .box svg{width:13px;height:13px;stroke:#fff;stroke-width:3;fill:none;opacity:0;transition:.2s;}
   .opt.on .box svg{opacity:1;}
   .opt span{font-size:15.5px;font-weight:500;}
-  .opt .price{margin-left:auto;font-size:13.5px;font-weight:600;color:var(--cocoa-deep);white-space:nowrap;}
   .sum-row.total .v{font-weight:700;}
 
   .notice{display:none;align-items:flex-start;gap:11px;margin-top:14px;padding:14px 16px;border-radius:16px;
@@ -1702,8 +1701,7 @@ function buildSingleSelect(boxId, options, onPick){
   const box=$(boxId); box.innerHTML='';
   options.forEach(o=>{
     const row=document.createElement('div'); row.className='opt';
-    row.innerHTML='<div class="box"><svg viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg></div><span>'+o.label+'</span>'
-      +(o.price!=null ? '<span class="price">'+fmtPrice(o.price)+'</span>' : '');
+    row.innerHTML='<div class="box"><svg viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg></div><span>'+o.label+'</span>';
     if(o.label===currentPick(boxId)) row.classList.add('on');
     row.addEventListener('click',()=>{
       box.querySelectorAll('.opt').forEach(x=>x.classList.remove('on'));
@@ -1843,7 +1841,8 @@ $('lipAcceptBtn').addEventListener('click',()=>{ closeLipDisclaimer(); openBooki
 lipOverlay.addEventListener('click',e=>{ if(e.target===lipOverlay) closeLipDisclaimer(); });
 
 /* ---- Manicure prices (MKD) and durations ----
-   Price = nail type + service type + style. Prices show for manicure only.
+   Price = nail type + service type + style. Clients only see the total
+   (Melisa, Dec 2026: no per-option prices on the site).
    Durations keep the −1 no-overlap convention (59 = 1h, 89 = 1h30, 29 = 30 min).
    Durations must match create_booking in the database (manicure: 29, 59, 89). */
 const CLEANING_ONLY = 'Cleaning only (Gel Removal)';
@@ -1852,11 +1851,6 @@ const MANICURE_PRICES = {
   service: { 'Refill':600, 'New Set (artificial tips)':800, [CLEANING_ONLY]:200 },
   style:   { 'One Color':200, 'Design':300, 'Multidesign':500 }
 };
-function priceFor(group, label){
-  if(state.service!=='manicure') return null;
-  const v = MANICURE_PRICES[group][label];
-  return v==null ? null : v;
-}
 function fmtPrice(n){ return n+' MKD'; }
 // Gel + Cleaning only = 300 + 200 = 500 MKD (cleaning is Gel-only, no style).
 function manicureTotal(){
@@ -1871,7 +1865,6 @@ function currentPick(boxId){
 function buildServiceTypeOpts(){
   const opts=[{label:'Refill'},{label:'New Set (artificial tips)'}];
   if(state.service==='manicure' && state.nailType==='Gel') opts.push({label:CLEANING_ONLY, dur:29});
-  opts.forEach(o=>o.price=priceFor('service',o.label));
   if(!opts.some(o=>o.label===state.serviceType)) state.serviceType=null;
   buildSingleSelect('serviceOpts',opts,o=>{
     if(state.serviceType!==o.label){ state.style=null; state.duration=null; }
@@ -1890,7 +1883,6 @@ function buildStyleOpts(){
   } else {
     const long = state.nailType==='Gel' && state.serviceType==='New Set (artificial tips)';
     opts=[{label:'One Color',dur:long?89:59},{label:'Design',dur:89},{label:'Multidesign',dur:89}];
-    opts.forEach(o=>o.price=priceFor('style',o.label));
   }
   const cur=opts.find(o=>o.label===state.style);
   state.duration = cur ? cur.dur : null;
@@ -1908,8 +1900,8 @@ function openBooking(svc){
   $('optTitle').textContent = t('opt_'+svc);
   if(MULTISTEP_SERVICES.includes(svc)){
     buildSingleSelect('nailOpts',[
-      {label:'Natural', price:priceFor('nail','Natural')},
-      {label:'Gel', price:priceFor('nail','Gel')},
+      {label:'Natural'},
+      {label:'Gel'},
       {label:'Acrylic'}],o=>{
       if(state.nailType!==o.label){ state.serviceType=null; state.style=null; state.duration=null; }
       state.nailType=o.label;

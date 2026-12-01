@@ -38,7 +38,7 @@ type Copy = {
   pending_confirmation: { subject: string; headline: string; banner: string; detailsTitle: string;
     statusL: string; status: string; outro: string; sign: string };
   // Manicure deposit rule: reminder 3 days before (approved + unpaid),
-  // automatic rejection at 00:00 on the appointment day (pending/approved + unpaid).
+  // automatic rejection at 01:00 on the appointment day (pending/approved + unpaid).
   deposit_reminder: { subject: string; body: (c: Ctx) => string; note: string; outro: string };
   auto_rejected: { subject: string; body: (c: Ctx) => string; outro: string };
 };
@@ -408,7 +408,7 @@ function autoRejectedMessages(b: Booking): Msg[] {
   const msgs: Msg[] = [{
     to: studioRecipient(b.service),
     subject: `Booking auto-rejected (no deposit) — ${svc} — ${studioDate(b.date)} at ${b.time}`,
-    html: studioWrap(`  <p>This booking was rejected automatically at 00:00 because the deposit was not marked as paid:</p>
+    html: studioWrap(`  <p>This booking was rejected automatically at 01:00 because the deposit was not marked as paid:</p>
   <p><strong>Customer:</strong> ${esc(b.name)}<br><strong>Phone:</strong> ${esc(b.phone)}<br><strong>Email:</strong> ${esc(b.email || "—")}<br><strong>Service:</strong> ${esc(svc)}<br><strong>Date:</strong> ${esc(studioDate(b.date))}<br><strong>Time:</strong> ${esc(b.time)}${b.options ? `<br><strong>Options:</strong> ${esc(b.options)}` : ""}</p>
   <p>The slot is free again. If the client did pay, approve a new booking for them in the admin panel.</p>`),
   }];
