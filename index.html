@@ -736,7 +736,7 @@
         </div>
       </div>
 
-      <!-- EYEBROWS: coloring? (informational, no duration impact) -->
+      <!-- EYEBROWS: coloring? (adds to the total, no duration impact) -->
       <div class="step" data-stepkey="browcolor">
         <h4 data-i18n="h_browcolor">Would you like coloring?</h4>
         <div class="opts" id="browColorOpts"></div>
@@ -1851,9 +1851,12 @@ const MANICURE_PRICES = {
   service: { 'Refill':600, 'New Set (artificial tips)':800, [CLEANING_ONLY]:200 },
   style:   { 'One Color':200, 'Design':300, 'Multidesign':500 }
 };
+// Eyebrows: total = service + coloring. Keyed by id because the labels are translated.
+const BROW_PRICES = { cleaning:300, lifting:1200, coloring:300 };
 function fmtPrice(n){ return n+' MKD'; }
 // Gel + Cleaning only = 300 + 200 = 500 MKD (cleaning is Gel-only, no style).
-function manicureTotal(){
+function bookingTotal(){
+  if(state.service==='eyebrows') return (state.browPrice||0) + (state.colorPrice||0);
   if(state.service!=='manicure') return null;
   return (MANICURE_PRICES.nail[state.nailType]||0)
        + (MANICURE_PRICES.service[state.serviceType]||0)
@@ -1917,14 +1920,14 @@ function openBooking(svc){
     // "What do you need?" sets the duration (Cleaning 14min, Lifting 44min).
     // Stored in service_type (reusing the existing column).
     buildSingleSelect('browServiceOpts',[
-      {label:t('brow_cleaning'),dur:14},
-      {label:t('brow_lifting'),dur:44}
-    ],o=>{ state.serviceType=o.label; state.duration=o.dur; $('errBrowService').textContent=''; });
-    // "Would you like coloring?" is informational only — stored in nail_type (reused column).
+      {label:t('brow_cleaning'),dur:14,price:BROW_PRICES.cleaning},
+      {label:t('brow_lifting'),dur:44,price:BROW_PRICES.lifting}
+    ],o=>{ state.serviceType=o.label; state.duration=o.dur; state.browPrice=o.price; $('errBrowService').textContent=''; });
+    // "Would you like coloring?" affects the price, not the duration — stored in nail_type (reused column).
     buildSingleSelect('browColorOpts',[
-      {label:t('ans_yes')},
-      {label:t('ans_no')}
-    ],o=>{ state.nailType=o.label; $('errBrowColor').textContent=''; });
+      {label:t('ans_yes'),price:BROW_PRICES.coloring},
+      {label:t('ans_no'),price:0}
+    ],o=>{ state.nailType=o.label; state.colorPrice=o.price; $('errBrowColor').textContent=''; });
   } else {
     buildOptions();
   }
@@ -2437,7 +2440,7 @@ function renderSummary(){
   } else {
     rows.push([t('sum_styles'), state.opts.join(', ')]);
   }
-  const total = manicureTotal();
+  const total = bookingTotal();
   if(total!=null) rows.push([t('sum_total'), fmtPrice(total), 'total']);
   $('summary').innerHTML = rows.map(r=>
     '<div class="sum-row'+(r[2]?' '+r[2]:'')+'"><span class="k">'+r[0]+'</span><span class="v">'+r[1]+'</span></div>').join('');
