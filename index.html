@@ -2897,13 +2897,24 @@ async function loadAdminBookings(){
 }
 
 /* ---- Statistics (main admin) ----
-   Manicure only, appointments from STATS_START on. Prices are not stored with
-   bookings, so each booking is priced from its answers with MANICURE_PRICES.
-   Earned   = deposit switched on and the appointment time has passed.
+   Manicure and eyebrows, appointments from STATS_START on. Prices are not stored with
+   bookings, so each booking is priced from its answers (MANICURE_PRICES / BROW_PRICES).
+   Earned   = approved and the appointment time has passed; manicure also needs the
+              deposit switched on (eyebrows have no deposit rule).
    Upcoming = approved and the appointment is still ahead (any deposit state).
    Periods follow the appointment date (week = Monday–Sunday). */
 const STATS_START = '2026-12-01';
+// Eyebrow answers are saved in the language the client booked in.
+function isLabel(key, value){ return Object.values(I18N).some(d=>d[key]===value); }
+function browServiceId(b){
+  return isLabel('brow_cleaning', b.service_type) ? 'cleaning'
+       : isLabel('brow_lifting', b.service_type) ? 'lifting' : null;
+}
+function hasBrowColoring(b){ return isLabel('ans_yes', b.nail_type); }
 function bookingPrice(b){
+  if(b.service==='eyebrows'){
+    return (BROW_PRICES[browServiceId(b)]||0) + (hasBrowColoring(b) ? BROW_PRICES.coloring : 0);
+  }
   const style = (b.options||'').split(' · ')[2] || '';
   return (MANICURE_PRICES.nail[b.nail_type]||0)
        + (MANICURE_PRICES.service[b.service_type]||0)
@@ -2915,16 +2926,25 @@ async function loadStats(){
   list.innerHTML='<div class="loading-spinner">Loading statistics…</div>';
   try {
     const { data, error } = await sb.from('bookings')
-      .select('date,time,status,deposit_paid,nail_type,service_type,options')
-      .eq('service','manicure').gte('date', STATS_START);
+      .select('service,date,time,status,deposit_paid,nail_type,service_type,options')
+      .in('service',['manicure','eyebrows']).gte('date', STATS_START);
     if(error) throw error;
-    renderStats(data||[]);
+    const of = svc => (data||[]).filter(b=>b.service===svc);
+    list.innerHTML =
+      statsSection(of('manicure'), 'Manicure income', '<b>Earned</b> = deposit switched on and the appointment has passed.', [
+        ['Earned by service', b=>b.service_type==='New Set (artificial tips)'?'New Set':b.service_type],
+        ['Earned by nail type', b=>b.nail_type]
+      ]) +
+      statsSection(of('eyebrows'), 'Eyebrows income', '<b>Earned</b> = approved and the appointment has passed (no deposit needed).', [
+        ['Earned by service', b=>({cleaning:'Cleaning', lifting:'Lifting'})[browServiceId(b)]],
+        ['Earned by coloring', b=>hasBrowColoring(b)?'With coloring':'No coloring']
+      ]);
   } catch(e){
     list.innerHTML='<div class="admin-empty"><div class="ico">⚠️</div><p>Could not load statistics. Check your connection.</p></div>';
     console.error(e);
   }
 }
-function renderStats(rows){
+function statsSection(rows, title, earnedNote, groups){
   const now = new Date(), today = ymd(now);
   const mon = new Date(now); mon.setDate(now.getDate()-((now.getDay()+6)%7));
   const sun = new Date(mon); sun.setDate(mon.getDate()+6);
@@ -2938,7 +2958,7 @@ function renderStats(rows){
   const items = rows.map(b=>{
     const start = new Date(b.date+'T'+b.time);
     return { ...b, price: bookingPrice(b),
-      earned:   b.deposit_paid && b.status==='approved' && start <= now,
+      earned:   (b.deposit_paid || b.service==='eyebrows') && b.status==='approved' && start <= now,
       upcoming: b.status==='approved' && start > now };
   });
   const sum = arr => arr.reduce((t,b)=>t+b.price,0);
@@ -2959,18 +2979,17 @@ function renderStats(rows){
       `<div class="stats-row"><span>${escHtml(k)} <span style="color:var(--cocoa)">× ${g.n}</span></span><b>${fmt(g.t)}</b></div>`).join('')
       || '<div class="stats-row"><span style="color:var(--cocoa)">Nothing yet</span></div>';
   };
-  $('bookingsList').innerHTML = `
+  return `
     <div class="stats-card glass">
-      <h5>Manicure income</h5>
-      <p class="stats-note">From ${STATS_START.split('-').reverse().join('.')}. <b>Earned</b> = deposit switched on and the appointment has passed. <b>Upcoming</b> = approved appointments still ahead.</p>
+      <h5>${title}</h5>
+      <p class="stats-note">From ${STATS_START.split('-').reverse().join('.')}. ${earnedNote} <b>Upcoming</b> = approved appointments still ahead.</p>
       <table class="stats-table">
         <thead><tr><th></th><th>Earned</th><th>Upcoming</th></tr></thead>
         <tbody>${tableRows}</tbody>
       </table>
     </div>
     <div class="stats-split">
-      <div class="stats-card glass"><h5>Earned by service</h5>${group(b=>b.service_type==='New Set (artificial tips)'?'New Set':b.service_type)}</div>
-      <div class="stats-card glass"><h5>Earned by nail type</h5>${group(b=>b.nail_type)}</div>
+      ${groups.map(([h,key])=>`<div class="stats-card glass"><h5>${h}</h5>${group(key)}</div>`).join('')}
     </div>`;
 }
 
