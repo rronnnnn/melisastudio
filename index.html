@@ -2993,17 +2993,40 @@ function statsSection(rows, title, earnedNote, groups){
     </div>`;
 }
 
-/* Deposit rule (manicure only): unpaid bookings are rejected automatically at 00:00
-   on the appointment day (database job, see 20261201130000_deposit_autoreject.sql).
-   Bookings made less than 3 days ahead miss the 3-day reminder, so in the last 24h
-   before the appointment their card turns red while the deposit is still unpaid. */
-function isDepositDue(b){
-  if(b.service!=='manicure' || b.deposit_paid || !['pending','approved'].includes(b.status)) return false;
+/* Deposit rule (manicure only). Rejection itself is a database job; keep in step with
+   20261211213000_deposit_three_day_deadline.sql. Unpaid bookings are rejected at 23:59
+   three days before the appointment, or 24h after booking if booked on that day or later
+   (never once the appointment has started). Before 15 Dec 2026: 01:00 on the day.
+   Returns null when the card shouldn't be red, otherwise the warning text. */
+function depositWarning(b){
+  if(b.service!=='manicure' || b.deposit_paid || !['pending','approved'].includes(b.status)) return null;
   const start = new Date(b.date+'T'+b.time);
-  const created = b.created_at ? new Date(b.created_at) : null;
-  if(isNaN(start) || !created) return false;
-  const DAY = 864e5, now = Date.now();
-  return start - created < 3*DAY && now >= start - DAY && now < start;
+  const created = new Date(b.created_at || NaN);
+  const now = new Date();
+  if(isNaN(start) || isNaN(created) || now >= start) return null;
+  let from, deadline;   // red from / rejected at
+  if(b.date < '2026-12-15'){
+    from = new Date(start - 864e5);
+    deadline = new Date(b.date+'T01:00');
+    if(created >= new Date(b.date+'T00:00')) deadline = null;
+  } else {
+    from = new Date(b.date+'T00:00');
+    from.setDate(from.getDate()-3);
+    if(created < from){
+      deadline = new Date(from);
+      deadline.setHours(23,59);
+    } else {
+      from = created;
+      deadline = new Date(+created + 864e5);
+      if(deadline >= start) deadline = null;
+    }
+  }
+  if(now < from) return null;
+  if(!deadline) return 'Deposit not paid — collect it before the appointment (no automatic rejection)';
+  const time = deadline.toLocaleTimeString('en-GB',{ hour:'2-digit', minute:'2-digit' });
+  const day = deadline.toDateString()===now.toDateString() ? 'today'
+            : 'on '+deadline.toLocaleDateString('en-GB',{ weekday:'short', day:'numeric', month:'short' });
+  return `Deposit not paid — rejected automatically at ${time} ${day}`;
 }
 
 function renderAdminBookings(bookings){
@@ -3038,7 +3061,7 @@ function renderAdminBookings(bookings){
     const badgeClass = b.status==='pending'?'badge-pending':b.status==='approved'?'badge-approved':'badge-rejected';
     const badgeText  = b.status==='pending'?'⏳ Pending':b.status==='approved'?'✓ Approved'
                      : b.auto_rejected_at?'✗ Auto-rejected (no deposit)':'✗ Rejected';
-    const due = isDepositDue(b);
+    const due = depositWarning(b);
     const approveReject = b.status==='pending' ? `
       <div class="booking-actions">
         <button class="btn-approve" onclick="updateBooking('${b.id}','approved')">✓ Approve</button>
@@ -3075,7 +3098,7 @@ function renderAdminBookings(bookings){
           <span>📱 ${escHtml(b.phone)}</span>
         </div>
         <div style="font-size:13px;color:var(--cocoa);margin-top:6px;">Options: ${escHtml(b.options||'—')}</div>
-        ${due?`<div class="deposit-due-note">⚠️ Deposit not paid — rejected automatically at 00:00 on ${b.date}</div>`:''}
+        ${due?`<div class="deposit-due-note">⚠️ ${due}</div>`:''}
         ${waLine}
         ${actions}
       </div>`;
@@ -3147,9 +3170,9 @@ async function setDepositPaid(id, input){
     if(b){
       b.deposit_paid = paid;
       const card = document.getElementById('card-'+id);
-      if(card) card.classList.toggle('deposit-due', isDepositDue(b));
+      if(card) card.classList.toggle('deposit-due', !!depositWarning(b));
       const note = card && card.querySelector('.deposit-due-note');
-      if(note && !isDepositDue(b)) note.remove();
+      if(note && !depositWarning(b)) note.remove();
     }
   } catch(e){
     console.error('Could not save deposit status:', e);

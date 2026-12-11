@@ -28,18 +28,21 @@ function formatDate(d: string, lang: Lang): string {
   }
 }
 
-type Ctx = { name: string; svc: string; date: string; time: string; cancelUrl: string };
+type Ctx = { name: string; svc: string; date: string; time: string; cancelUrl: string;
+  // late manicure bookings only: "" = pay before the appointment, otherwise the 24h deadline
+  lateDeposit?: { date: string; time: string } | "" };
 type Copy = {
   hi: string; service: string; dateL: string; timeL: string; bye: string;
-  approved: { subject: string; intro: string; statusL: string; status: string; deposit: string; outro: string; noReply: string;
+  approved: { subject: string; intro: string; statusL: string; status: string; deposit: string;
+    depositLate: (d: string, t: string) => string; depositBefore: string; outro: string; noReply: string;
     cancelTitle: string; cancelBody: string; cancelBtn: string; cancelNote: string };
   rejected: { subject: string; body: (c: Ctx) => string; outro: string };
   admin_cancelled: { subject: string; body: (c: Ctx) => string; apology: string; outro: string; sign: string };
   pending_confirmation: { subject: string; headline: string; banner: string; detailsTitle: string;
     statusL: string; status: string; outro: string; sign: string };
-  // Manicure deposit rule: reminder 3 days before (approved + unpaid),
-  // automatic rejection at 01:00 on the appointment day (pending/approved + unpaid).
-  deposit_reminder: { subject: string; body: (c: Ctx) => string; note: string; outro: string };
+  // Manicure deposit rule: reminder at 00:01 three days before (approved + unpaid),
+  // automatic rejection at 23:59 that same day, or 24h after booking for late bookings.
+  deposit_reminder: { subject: string; headline: string; expires: string; unsecured: string; warning: string; pay: string };
   auto_rejected: { subject: string; body: (c: Ctx) => string; outro: string };
 };
 
@@ -51,6 +54,8 @@ const COPY: Record<Lang, Copy> = {
       intro: "Great news, your booking at <strong>Studio Melisa</strong> has been approved!",
       statusL: "Status", status: "Approved",
       deposit: "The deposit is paid at the studio at least 3 days before your appointment to keep your booking.",
+      depositLate: (d, t) => `The deposit is paid at the studio within 24 hours of booking, by <strong>${d} at ${t}</strong>. If it isn’t paid by then, the booking is cancelled automatically.`,
+      depositBefore: "The deposit is paid at the studio before your appointment.",
       outro: "See you soon!",
       noReply: "This is an automated message, so replies aren’t read.",
       cancelTitle: "Need to cancel? No problem.",
@@ -80,10 +85,12 @@ const COPY: Record<Lang, Copy> = {
       sign: "Studio Melisa 🌸",
     },
     deposit_reminder: {
-      subject: "Reminder: deposit for your appointment at Studio Melisa",
-      body: (c) => `A friendly reminder about your booking for <strong>${c.svc}</strong> on <strong>${c.date}</strong> at <strong>${c.time}</strong>.`,
-      note: "The deposit is paid at the studio. If it isn’t paid by the day of your appointment, the booking is cancelled automatically.",
-      outro: "See you soon!",
+      subject: "IMPORTANT REMINDER!",
+      headline: "IMPORTANT REMINDER!",
+      expires: "Your deposit deadline is today ⏳",
+      unsecured: "We’d like to remind you that your appointment is not secured yet.",
+      warning: "If the deposit isn’t paid today during working hours, your appointment will be cancelled automatically and the slot will be freed for other clients!",
+      pay: "The deposit can be paid at our studio. If you can’t come in person to pay, please contact us so we can offer you another way to pay 🧾.",
     },
     auto_rejected: {
       subject: "Your booking at Studio Melisa has been cancelled",
@@ -98,6 +105,8 @@ const COPY: Record<Lang, Copy> = {
       intro: "Lajme të mira rezervimi juaj në <strong>Studio Melisa</strong> është Aprovuar!",
       statusL: "Statusi", status: "Aprovuar",
       deposit: "Kapari paguhet në studio të paktën 3 ditë para terminit, për ta mbajtur rezervimin.",
+      depositLate: (d, t) => `Kapari paguhet në studio brenda 24 orëve nga rezervimi, deri më <strong>${d}, ora ${t}</strong>. Nëse nuk paguhet deri atëherë, rezervimi anulohet automatikisht.`,
+      depositBefore: "Kapari paguhet në studio para terminit.",
       outro: "Shihemi së shpejti!",
       noReply: "Ky është një mesazh automatik, prandaj përgjigjet nuk lexohen.",
       cancelTitle: "Duhet ta anuloni? Nuk ka problem.",
@@ -127,10 +136,12 @@ const COPY: Record<Lang, Copy> = {
       sign: "Studio Melisa 🌸",
     },
     deposit_reminder: {
-      subject: "Kujtesë: kapari për terminin tuaj në Studio Melisa",
-      body: (c) => `Ju kujtojmë për rezervimin tuaj për <strong>${c.svc}</strong>, më <strong>${c.date}</strong>, në orën <strong>${c.time}</strong>.`,
-      note: "Kapari paguhet në studio. Nëse nuk paguhet deri në ditën e terminit, rezervimi anulohet automatikisht.",
-      outro: "Shihemi së shpejti!",
+      subject: "KUJTESË E RËNDËSISHME!",
+      headline: "KUJTESË E RËNDËSISHME!",
+      expires: "Afati për pagesën e depozitës suaj përfundon sot ⏳",
+      unsecured: "Ju rikujtojmë se termini juaj ende nuk është siguruar.",
+      warning: "Nëse depozita nuk paguhet brenda ditës së sotme në orarin e punës, termini juaj do të anulohet automatikisht dhe orari do të lirohet për klientet e tjera!",
+      pay: "Depozita mund të paguhet pranë studios sonë. Nëse nuk keni mundësi të vini personalisht për pagesë, ju lutemi të na kontaktoni që t’ju ofrojmë një mënyrë alternative pagese 🧾.",
     },
     auto_rejected: {
       subject: "Rezervimi juaj në Studio Melisa është anuluar",
@@ -145,6 +156,8 @@ const COPY: Record<Lang, Copy> = {
       intro: "Одлична вест, вашата резервација во <strong>Studio Melisa</strong> е одобрена!",
       statusL: "Статус", status: "Одобрена",
       deposit: "Капарот се плаќа во студиото најмалку 3 дена пред терминот за да ја задржите резервацијата.",
+      depositLate: (d, t) => `Капарот се плаќа во студиото во рок од 24 часа од резервацијата, до <strong>${d}, во ${t}</strong>. Доколку не се плати дотогаш, резервацијата автоматски се откажува.`,
+      depositBefore: "Капарот се плаќа во студиото пред терминот.",
       outro: "Се гледаме наскоро!",
       noReply: "Ова е автоматска порака, па одговорите не се читаат.",
       cancelTitle: "Треба да откажете? Нема проблем.",
@@ -174,10 +187,12 @@ const COPY: Record<Lang, Copy> = {
       sign: "Studio Melisa 🌸",
     },
     deposit_reminder: {
-      subject: "Потсетник: капар за вашиот термин во Studio Melisa",
-      body: (c) => `Ве потсетуваме за вашата резервација за <strong>${c.svc}</strong>, на <strong>${c.date}</strong>, во <strong>${c.time}</strong>.`,
-      note: "Капарот се плаќа во студиото. Доколку не се плати до денот на терминот, резервацијата автоматски се откажува.",
-      outro: "Се гледаме наскоро!",
+      subject: "ВАЖЕН ПОТСЕТНИК!",
+      headline: "ВАЖЕН ПОТСЕТНИК!",
+      expires: "Рокот за плаќање на вашиот капар истекува денес ⏳",
+      unsecured: "Ве потсетуваме дека вашиот термин сè уште не е обезбеден.",
+      warning: "Доколку капарот не се плати во текот на денешниот ден, во работно време, вашиот термин автоматски ќе се откаже и ќе се ослободи за други клиентки!",
+      pay: "Капарот може да се плати во нашето студио. Ако не сте во можност да дојдете лично, ве молиме контактирајте нѐ за да ви понудиме друг начин на плаќање 🧾.",
     },
     auto_rejected: {
       subject: "Вашата резервација во Studio Melisa е откажана",
@@ -207,12 +222,14 @@ function customerEmail(lang: Lang, kind: string, c: Ctx): { subject: string; htm
     <p style="margin:0;font-size:12px;color:#9A7A60;">${A.cancelNote}</p>
   </div>`
       : "";
+    const depositLine = c.lateDeposit === undefined ? A.deposit
+      : c.lateDeposit === "" ? A.depositBefore : A.depositLate(c.lateDeposit.date, c.lateDeposit.time);
     return {
       subject: A.subject,
       html: wrap(`${hi}
   <p>${A.intro}</p>
   <p><strong>${L.service}:</strong> ${c.svc}<br><strong>${L.dateL}:</strong> ${c.date}<br><strong>${L.timeL}:</strong> ${c.time}<br><strong>${A.statusL}:</strong> ${A.status}</p>
-  <p style="margin:16px 0;padding:14px 16px;border-radius:10px;background:#FBF3EC;border:1px solid #EADBCE;color:#7A5C45;">${A.deposit}</p>
+  <p style="margin:16px 0;padding:14px 16px;border-radius:10px;background:#FBF3EC;border:1px solid #EADBCE;color:#7A5C45;">${depositLine}</p>
   <p>${A.outro}</p>
   <p>${L.bye}</p>${cancelSection}
   <p style="margin:24px 0 0;font-size:12px;color:#9A7A60;">${A.noReply}</p>`),
@@ -243,11 +260,12 @@ function customerEmail(lang: Lang, kind: string, c: Ctx): { subject: string; htm
     const K = L.deposit_reminder;
     return {
       subject: K.subject,
-      html: wrap(`${hi}
-  <p>${K.body(c)}</p>
-  <p style="margin:16px 0;padding:14px 16px;border-radius:10px;background:#FBF3EC;border:1px solid #EADBCE;color:#7A5C45;">${K.note}</p>
-  <p>${K.outro}</p>
-  <p>${L.bye}</p>
+      html: wrap(`  <p><strong>${K.headline}</strong></p>
+  <p><strong>${K.expires}</strong><br>${K.unsecured}</p>
+  <p>📅 <strong>${L.dateL}:</strong> ${c.date}<br>🕒 <strong>${L.timeL}:</strong> ${c.time}<br>✨ <strong>${L.service}:</strong> ${c.svc}</p>
+  <p style="margin:16px 0;padding:14px 16px;border-radius:10px;background:#FBF3EC;border:1px solid #EADBCE;color:#7A5C45;">${K.warning}</p>
+  <p>${K.pay}</p>
+  <p>Studio Melisa ✨</p>
   <p style="margin:24px 0 0;font-size:12px;color:#9A7A60;">${L.approved.noReply}</p>`),
     };
   }
@@ -298,7 +316,7 @@ function customerEmail(lang: Lang, kind: string, c: Ctx): { subject: string; htm
    - The database (create_booking / cancel_booking via pg_net), with the
      x-webhook-secret header:
        { event: "new_booking", id }
-       { event: "deposit_reminder" | "auto_rejected", id }   (hourly _deposit_sweep)
+       { event: "deposit_reminder" | "auto_rejected", id }   (_deposit_sweep cron job)
        { event: "client_cancelled", booking: {name, service, date, time, phone, channel} }
    - The admin panel, with the signed-in admin's access token:
        { event: "approved" | "rejected", id }          status must already match
@@ -353,7 +371,7 @@ type Booking = {
   id: string; service: string; date: string; time: string; name: string; phone: string;
   email: string | null; options: string | null; status: string; channel: string;
   lang: string | null; cancel_token: string | null; duration_minutes: number | null;
-  deposit_paid?: boolean; auto_rejected_at?: string | null;
+  created_at?: string; deposit_paid?: boolean; auto_rejected_at?: string | null;
 };
 type Msg = { to: string; subject: string; html: string };
 
@@ -362,15 +380,32 @@ const studioWrap = (inner: string) =>
 const studioRecipient = (service: string) =>
   service === "pedicure" && PEDICURE_EMAIL ? PEDICURE_EMAIL : STUDIO_EMAIL;
 
+// Manicure booked on the third day before the appointment or later: the deposit is due
+// 24h after booking instead (same rule as public._deposit_sweep). Returns undefined for
+// normal bookings, "" when the 24h end after the appointment starts.
+function depositDeadline(b: Booking): { date: string; time: string } | "" | undefined {
+  if (b.service !== "manicure" || b.deposit_paid || b.date < "2026-12-15" || !b.created_at) return undefined;
+  const DAY = 864e5, created = new Date(b.created_at).getTime();
+  const local = (ms: number) => new Date(ms).toLocaleString("sv-SE", {
+    timeZone: "Europe/Skopje", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit",
+  });
+  const dayMinus3 = new Date(Date.parse(b.date + "T12:00:00Z") - 3 * DAY).toISOString().slice(0, 10);
+  if (local(created).slice(0, 10) < dayMinus3) return undefined;
+  const due = local(created + DAY);
+  return due >= `${b.date} ${b.time}` ? "" : { date: due.slice(0, 10), time: due.slice(11, 16) };
+}
+
 function customerMessage(b: Booking, kind: string, time = b.time): Msg | null {
   if (!b.email || b.channel === "whatsapp") return null;
   const lang: Lang = LANGS.includes(b.lang ?? "") ? b.lang as Lang : "en";
+  const late = depositDeadline(b);
   const { subject, html } = customerEmail(lang, kind, {
     name: esc(b.name),
     svc: esc(SERVICE_NAMES[lang][b.service] || b.service),
     date: esc(formatDate(b.date, lang)),
     time: esc(time),
     cancelUrl: b.cancel_token ? `https://studiomelisa.com/?cancel=${encodeURIComponent(b.cancel_token)}` : "",
+    lateDeposit: late ? { date: formatDate(late.date, lang), time: late.time } : late,
   });
   return { to: b.email, subject, html };
 }
@@ -408,7 +443,7 @@ function autoRejectedMessages(b: Booking): Msg[] {
   const msgs: Msg[] = [{
     to: studioRecipient(b.service),
     subject: `Booking auto-rejected (no deposit) — ${svc} — ${studioDate(b.date)} at ${b.time}`,
-    html: studioWrap(`  <p>This booking was rejected automatically at 01:00 because the deposit was not marked as paid:</p>
+    html: studioWrap(`  <p>This booking was rejected automatically because the deposit was not marked as paid:</p>
   <p><strong>Customer:</strong> ${esc(b.name)}<br><strong>Phone:</strong> ${esc(b.phone)}<br><strong>Email:</strong> ${esc(b.email || "—")}<br><strong>Service:</strong> ${esc(svc)}<br><strong>Date:</strong> ${esc(studioDate(b.date))}<br><strong>Time:</strong> ${esc(b.time)}${b.options ? `<br><strong>Options:</strong> ${esc(b.options)}` : ""}</p>
   <p>The slot is free again. If the client did pay, approve a new booking for them in the admin panel.</p>`),
   }];
